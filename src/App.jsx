@@ -21,11 +21,36 @@ export default function App() {
   const [stage, setStage] = useState('landing');
   const [visitorName, setVisitorName] = useState(() => loadVisitorName());
   const [sparkleActive, setSparkleActive] = useState(false);
-  const [musicPlaying, setMusicPlaying] = useState(false);
+  const [musicPlaying, setMusicPlaying] = useState(true);
+  const userMutedRef = React.useRef(false);
 
-  // Stop audio gracefully on unmount
+  // Auto-start Christmas music by default; if the browser suspends AudioContext
+  // until first user gesture, resume automatically on the first tap/click/key press.
   useEffect(() => {
+    audioEngine.enableMusic();
+
+    const unlockOnGesture = () => {
+      if (userMutedRef.current) return;
+      const ctx = audioEngine.ensureContext();
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      if (!audioEngine.isPlayingMusic) {
+        audioEngine.enableMusic();
+        setMusicPlaying(true);
+      }
+      if (ctx && ctx.state === 'running') {
+        window.removeEventListener('pointerdown', unlockOnGesture);
+        window.removeEventListener('keydown', unlockOnGesture);
+      }
+    };
+
+    window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
+    window.addEventListener('keydown', unlockOnGesture, { passive: true });
+
     return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture);
+      window.removeEventListener('keydown', unlockOnGesture);
       audioEngine.disableMusic();
     };
   }, []);
@@ -44,6 +69,7 @@ export default function App() {
 
   const handleToggleMusic = () => {
     const nowPlaying = audioEngine.toggleMusic();
+    userMutedRef.current = !nowPlaying;
     setMusicPlaying(nowPlaying);
   };
 
