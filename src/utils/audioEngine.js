@@ -303,15 +303,46 @@ class FestiveAudioEngine {
     this.loopTimer = window.setTimeout(() => this.scheduleNextNote(), durSec * 1000);
   }
 
+  isActuallyRunning() {
+    return Boolean(this.ctx && this.ctx.state === 'running' && this.isPlayingMusic);
+  }
+
+  unlockAndPlay() {
+    const ctx = this.ensureContext();
+    if (!ctx) return Promise.resolve(false);
+    const wasSuspended = ctx.state !== 'running';
+    this.soundEnabled = true;
+
+    return ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === 'running') {
+          if (!this.isPlayingMusic || wasSuspended) {
+            if (this.loopTimer) {
+              window.clearTimeout(this.loopTimer);
+              this.loopTimer = null;
+            }
+            this.isPlayingMusic = true;
+            this.stepIndex = 0;
+            this.scheduleNextNote();
+          }
+          return true;
+        }
+        return false;
+      })
+      .catch(() => false);
+  }
+
   enableMusic() {
     const ctx = this.ensureContext();
+    this.soundEnabled = true;
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
-    this.soundEnabled = true;
-    if (this.isPlayingMusic) return;
+    if (this.isPlayingMusic) return ctx?.state === 'running';
     this.isPlayingMusic = true;
     this.scheduleNextNote();
+    return ctx?.state === 'running';
   }
 
   disableMusic() {

@@ -21,36 +21,47 @@ export default function App() {
   const [stage, setStage] = useState('landing');
   const [visitorName, setVisitorName] = useState(() => loadVisitorName());
   const [sparkleActive, setSparkleActive] = useState(false);
-  const [musicPlaying, setMusicPlaying] = useState(true);
+  const [musicPlaying, setMusicPlaying] = useState(false);
   const userMutedRef = React.useRef(false);
 
-  // Auto-start Christmas music by default; if the browser suspends AudioContext
-  // until first user gesture, resume automatically on the first tap/click/key press.
+  // Auto-start Christmas music by default.
+  // Browsers only allow AudioContext to enter 'running' after a user gesture,
+  // so we attempt immediately and also unlock cleanly on the very first click/tap/key.
   useEffect(() => {
-    audioEngine.enableMusic();
+    const runningNow = audioEngine.enableMusic();
+    setMusicPlaying(Boolean(runningNow));
 
-    const unlockOnGesture = () => {
-      if (userMutedRef.current) return;
-      const ctx = audioEngine.ensureContext();
-      if (ctx && ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      if (!audioEngine.isPlayingMusic) {
-        audioEngine.enableMusic();
-        setMusicPlaying(true);
-      }
-      if (ctx && ctx.state === 'running') {
-        window.removeEventListener('pointerdown', unlockOnGesture);
-        window.removeEventListener('keydown', unlockOnGesture);
-      }
+    const events = ['click', 'pointerdown', 'touchstart', 'keydown'];
+
+    const removeUnlockListeners = () => {
+      events.forEach((evt) => window.removeEventListener(evt, unlockOnGesture, true));
     };
 
-    window.addEventListener('pointerdown', unlockOnGesture, { passive: true });
-    window.addEventListener('keydown', unlockOnGesture, { passive: true });
+    const unlockOnGesture = (e) => {
+      if (userMutedRef.current) {
+        removeUnlockListeners();
+        return;
+      }
+      // Let the music controller button handle its own toggle cleanly
+      if (e.target?.closest?.('[data-music-control="true"]')) {
+        return;
+      }
+      audioEngine.unlockAndPlay().then((started) => {
+        if (started && !userMutedRef.current) {
+          setMusicPlaying(true);
+          removeUnlockListeners();
+        }
+      });
+    };
+
+    if (!runningNow) {
+      events.forEach((evt) =>
+        window.addEventListener(evt, unlockOnGesture, { capture: true, passive: true })
+      );
+    }
 
     return () => {
-      window.removeEventListener('pointerdown', unlockOnGesture);
-      window.removeEventListener('keydown', unlockOnGesture);
+      removeUnlockListeners();
       audioEngine.disableMusic();
     };
   }, []);
@@ -68,9 +79,18 @@ export default function App() {
   }, []);
 
   const handleToggleMusic = () => {
-    const nowPlaying = audioEngine.toggleMusic();
-    userMutedRef.current = !nowPlaying;
-    setMusicPlaying(nowPlaying);
+    // If browser kept AudioContext suspended, clicking the button unlocks & plays immediately
+    // instead of toggling to muted.
+    if (!audioEngine.isActuallyRunning()) {
+      userMutedRef.current = false;
+      audioEngine.unlockAndPlay().then((started) => {
+        setMusicPlaying(started);
+      });
+      return;
+    }
+    audioEngine.disableMusic();
+    userMutedRef.current = true;
+    setMusicPlaying(false);
   };
 
   const handleSubmitName = (name) => {
